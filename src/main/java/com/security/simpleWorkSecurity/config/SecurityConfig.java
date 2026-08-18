@@ -1,0 +1,78 @@
+package com.security.simpleWorkSecurity.config;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+import com.security.simpleWorkSecurity.service.CustomUserDetailsService;
+
+import lombok.RequiredArgsConstructor;
+
+@EnableWebSecurity
+@EnableMethodSecurity
+@Configuration
+@RequiredArgsConstructor
+public class SecurityConfig {
+
+	private final CustomUserDetailsService customUserDetailService;
+
+	@Bean
+	public PasswordEncoder getPasswordEncoder() {
+		return new BCryptPasswordEncoder();
+	}
+
+	@Bean
+	public DaoAuthenticationProvider getDaoAuthenticationProvider() {
+		DaoAuthenticationProvider provider = new DaoAuthenticationProvider(customUserDetailService);
+		provider.setPasswordEncoder(getPasswordEncoder());
+		return provider;
+	}
+
+	@Bean
+	public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+		http
+				// Configure authorization rules
+				.authorizeHttpRequests(auth -> auth.requestMatchers("/api/auth/**", "/public/**").permitAll()
+						.requestMatchers(HttpMethod.GET, "/api/products/**").hasAnyRole("USER", "ADMIN")
+						.requestMatchers(HttpMethod.POST, "/api/products/**").hasRole("ADMIN")
+						.requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
+						.requestMatchers(HttpMethod.DELETE, "/api/products/**").hasRole("ADMIN").anyRequest()
+						.authenticated())
+				// Enable HTTP Basic authentication for REST APIs & testing
+				.httpBasic(httpBasic -> {
+				})
+				// Configure Session Management
+				.sessionManagement(
+						session -> session.sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED).maximumSessions(1) // Limit
+																														// single
+																														// login
+																														// session
+																														// per
+																														// user
+				)
+				// Configure Logout
+				.logout(logout -> logout.logoutUrl("/api/auth/logout")
+						.logoutSuccessHandler((request, response, authentication) -> {
+							response.setStatus(200);
+							response.setContentType("application/json");
+							response.getWriter().write("{\"message\": \"Logged out successfully!\"}");
+						}).invalidateHttpSession(true).deleteCookies("JSESSIONID"))
+				// Allow frames for H2 Console viewing during development
+				.headers(headers -> headers.frameOptions(frame -> frame.disable()))
+				// Disable CSRF for simple REST testing (Enable in production with
+				// CookieCsrfTokenRepository)
+				.csrf(csrf -> csrf.disable());
+
+		http.authenticationProvider(getDaoAuthenticationProvider());
+
+		return http.build();
+	}
+}
